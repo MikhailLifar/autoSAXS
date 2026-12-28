@@ -10,7 +10,7 @@ SSH_TIMEOUT_S=120
 
 usage() {
   echo "Usage: bash helpers/push_main.sh [--sync-only]"
-  echo "  (no option)  git push origin main, then sync the VPS checkout"
+  echo "  (no option)  on main only: git push origin main, then sync the VPS checkout"
   echo "  --sync-only  only sync the VPS checkout"
 }
 
@@ -43,11 +43,12 @@ vps_sync() {
   git fetch origin
   local branch status
   branch="$(git symbolic-ref --quiet --short HEAD || true)"
-  status="$(git status --porcelain)"
+  status="$(git status --porcelain --untracked-files=no)"
   if [[ "${branch}" == "main" && -z "${status}" ]]; then
-    git merge --ff-only origin/main
+    # git overwrites ignored files by default; refuse instead.
+    git merge --ff-only --no-overwrite-ignore origin/main
   else
-    echo "VPS: fetched origin; left the checkout on ${branch:-detached HEAD} unchanged (not a clean main)."
+    echo "VPS: fetched origin; left the checkout on ${branch:-detached HEAD} unchanged (not main, or tracked files modified)."
   fi
 }
 
@@ -71,6 +72,11 @@ if ((sync_only)); then
   exit 0
 fi
 
+branch="$(git symbolic-ref --quiet --short HEAD || true)"
+if [[ "${branch}" != "main" ]]; then
+  echo "error: not pushing: the checkout is on ${branch:-detached HEAD}, not main." >&2
+  exit 1
+fi
 git push origin main
 
 if ! sync_vps; then
