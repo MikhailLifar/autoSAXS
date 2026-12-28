@@ -45,9 +45,10 @@ bash helpers/run_precommit_updates.sh [<new_version_if_provided_in_command_argum
 cd /home/mikl/KurchatovCoop/autosaxs
 bash scripts/pack_installers.sh
 ```
-- IF AND ONLY IF packing succeeds (exit code 0), run git commit and git push (do NOT run git add here):
+- IF AND ONLY IF packing succeeds (exit code 0), run git commit and push `main` (do NOT run git add here). `helpers/push_main.sh` pushes `main` and then syncs the VPS checkout:
 ```bash
 cd /home/mikl/KurchatovCoop/autosaxs
 git commit -a -m "message from the command argument (use verbatim; do not transform or substitute)"
-git push
+bash helpers/push_main.sh
 ```
+- If the push landed but the VPS sync failed, retry only the sync with `bash helpers/push_main.sh --sync-only`.
