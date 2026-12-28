@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Portable commit gate for Cloud Agents / non-lab checkouts.
-# Sibling to helpers/run_tests.sh (lab gate: hardcoded conda + real_data + liveview/pipeline).
-# This gate: lint-imports + skills must-run + liveview light only (no validation TIFF tree).
+# Sibling to helpers/run_tests.sh (lab gate: this plus real_data + liveview/pipeline).
+# This gate: lint-imports + skills must-run + liveview light only.
+# Liveview light requires a sibling validation/ directory to exist, but reads no fixtures from it.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

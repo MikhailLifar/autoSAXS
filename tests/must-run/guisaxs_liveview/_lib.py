@@ -3,10 +3,12 @@ GUI scenario test for guisaxs-liveview: drive the real PyQt GUI (no pixel checks
 
 Primary monodisperse scenario (``test_guisaxs_liveview_monodisperse_scenario``):
 - Launch Liveview on a test watchdir (local disk on Windows; see ``_test_watchdir``)
+- Write ``config.conf`` buffer rules pairing each IHS sample with its buffer
 - Calibrate once (validation AgBh + mask)
 - For **three** consecutive buffer–sample pairs (ihs27, ihs28, ihs29):
   - Reset buffer between pairs (disarms analysis)
   - Integrate buffer → set buffer + subtract q-window → re-arm monodisperse
+  - Check the sample pairs with that buffer
   - Integrate sample → subtract → Guinier → Kratky → fit_distances (auto)
   - When ``reference_mono`` has refine knobs: monodisperse → Adjust → set params → Confirm
 - Closing the main window aborts waits (test must not keep driving a dead app)
@@ -75,6 +77,7 @@ _MONO_SCENARIO_PAIRS: List[Tuple[str, str, str, str]] = [
     ("ihs28", "ihs28_buffer.tif", "ihs28_95.2_sample.tif", "ihs28_95.2_sample"),
     ("ihs29", "ihs29_buffer.tif", "ihs29_94.6_sample.tif", "ihs29_94.6_sample"),
 ]
+_SAMPLE_OUTPUTS_TIMEOUT_SEC = 120.0
 _MONO_DAM_KEY = "ihs27"
 _MONO_DAM_N_RUNS = 3
 REFERENCE_MONO_MANIFEST = os.path.join(VALIDATION_DIR, "reference_mono", "manifest.yml")
@@ -358,6 +361,68 @@ def _subtract_q_window_from_validation_config() -> Tuple[float, float]:
     except Exception:
         pass
     return 4.5, 5.5
+
+
+def _write_mono_scenario_buffer_rules(watchdir: Path) -> None:
+    """
+    Pair each scenario sample with its buffer in the watchdir ``config.conf``.
+
+    The default rule expects ``<stem>_sample`` / ``<stem>_buffer``, but the IHS
+    fixtures are named ``ihs27_95.9_sample`` and ``ihs27_buffer``.
+    """
+    import yaml
+    from guisaxs_skills.liveview.session.watchdir_config import (
+        root_config_path,
+        validate_config_text,
+        write_config_text,
+    )
+
+    rules = {
+        f"int_{sample_token}.dat": f"int_{Path(buf_name).stem}.dat"
+        for _key, buf_name, _sam_name, sample_token in _MONO_SCENARIO_PAIRS
+    }
+    text = yaml.safe_dump({"buffer_rules": rules}, sort_keys=False)
+    err = validate_config_text(text)
+    assert err is None, err
+    write_config_text(root_config_path(watchdir), text)
+
+
+def _assert_sample_paired(win: Any, sample_path: Path, int_buf: Path) -> None:
+    """Fail at once when liveview would not pair ``sample_path`` with ``int_buf``."""
+    from autosaxs.core.buffer_rules import MatchKind
+    from guisaxs_skills.liveview.pipeline.buffer_match import resolve_liveview_match
+    from guisaxs_skills.liveview.session.sample import Sample
+
+    state = win._state  # noqa: SLF001
+    sample = Sample.from_path(str(sample_path), boarding=state.intake_mode)
+    match = resolve_liveview_match(state, sample)
+    assert match.kind == MatchKind.PAIRED and match.buffer, match.diagnostics
+    assert Path(match.buffer).resolve() == int_buf.resolve(), match.diagnostics
+
+
+def _wait_sample_outputs(
+    app: Any, win: Any, *, int_sam: Path, sub_out: Path, timeout: float
+) -> None:
+    """Wait for a sample's integrated and subtracted curves; fail fast without a buffer."""
+    executor = win._controller.executor  # noqa: SLF001
+
+    def _ready() -> bool:
+        return all(p.is_file() and p.stat().st_size > 0 for p in (int_sam, sub_out))
+
+    def _blocked() -> bool:
+        return (
+            _window_gone(win)
+            or executor.awaiting_buffer_count > 0
+            or bool(executor.dispatch_hold)
+        )
+
+    limit = min(_SAMPLE_OUTPUTS_TIMEOUT_SEC, timeout)
+    ok = _wait_until(app, _ready, limit, abort_if=_blocked)
+    assert ok, (
+        f"Missing int/sub outputs for {int_sam.name} within {limit:.0f}s "
+        f"(awaiting buffer: {executor.awaiting_buffer_count}, "
+        f"hold: {executor.dispatch_hold_reason or 'none'})"
+    )
 
 
 def _reset_buffer_via_ui(app: Any, win: Any, left: Any, timeout: float) -> None:

@@ -22,7 +22,13 @@
 - **Science vs process:** executor uses `RunOutcome.science_ok` (queue can finish on science fail; not a process crash).
 - **Finish path / session writes (P1):** `.agent/liveview/session-executor-finish.md` — one LIVE `present_right` on success after enrichment; middle via `on_latest_artifacts` only; `Job.completed` sole progress owner.
 - **Stem→path resolve (P3):** `.agent/liveview/stem-resolve.md` — module `session.stem_resolve` only; no SampleAnalysisContext; Sample/history stay identity.
-- **Import boundaries (P4):** `.agent/liveview/import-boundaries.md` — panels ↛ `autosaxs.skill`; session ↛ Qt widgets/panels; pipeline ↛ `ui.panels`; portable gate `helpers/run_portable_gate.sh`.
+- **Import boundaries (P4):** `.agent/liveview/import-boundaries.md` — panels ↛ `autosaxs.skill`; session ↛ Qt widgets/panels; pipeline ↛ `ui.panels`; checked by `helpers/run_portable_gate.sh` and `helpers/run_tests.sh`.
+
+## Real-data gate
+
+- **Purpose:** Regression gate for the scientific pipelines on lab fixtures (`tests/must-run/real_data/`).
+- **Owners:** `validation/reference*` (outside git, synced from protocol trees) holds the protocol goldens. `tests/must-run/real_data/baselines/` holds in-repo baselines for outputs that depend on the current skill defaults (poly classical Guinier, auto `fit_sizes`).
+- **Invariant:** Comparisons isolate one stage where possible: Kratky peaks use the reference Rg/I0, and refine-mode GNOM uses the reference parameters. `_compare_metrics` fails on any >1% rise over the previous `validation/metrics_*.csv`, so a changed metric definition needs a new row key.
 
 ## Related
 

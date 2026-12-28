@@ -16,7 +16,7 @@ import glob
 import re
 import csv
 import shutil
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
@@ -117,6 +117,7 @@ REFERENCE_MONO_DIR = os.path.join(VALIDATION_DIR, "reference_mono")
 REFERENCE_MONO_MANIFEST = os.path.join(REFERENCE_MONO_DIR, "manifest.yml")
 MONO_GUINIER_DIR = os.path.join(VALIDATION_DIR, "guinier_mono")
 MONO_KRATKY_DIR = os.path.join(VALIDATION_DIR, "analyze_kratky")
+MONO_KRATKY_PINNED_DIR = os.path.join(MONO_KRATKY_DIR, "pinned")
 MONO_FD_SMOKE_DIR = os.path.join(VALIDATION_DIR, "fit_distances_datgnom")
 MONO_FD_REFINE_DIR = os.path.join(VALIDATION_DIR, "fit_distances_refine")
 MONO_DAM_DIR = os.path.join(VALIDATION_DIR, "dammif")
@@ -138,6 +139,9 @@ REFERENCE_POLY_MANIFEST = os.path.join(REFERENCE_POLY_DIR, "manifest.yml")
 METRICS_POLY_GUINIER_CSV = os.path.join(VALIDATION_DIR, "metrics_poly_guinier.csv")
 METRICS_POLY_FIT_SIZES_CSV = os.path.join(VALIDATION_DIR, "metrics_poly_fit_sizes.csv")
 SUCCESS_POLY_TXT = os.path.join(VALIDATION_DIR, "success_poly.txt")
+# In-repo baselines for outputs that depend on the current skill defaults.
+BASELINES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "baselines")
+POLY_BASELINE_PATH = os.path.join(BASELINES_DIR, "poly.yml")
 
 # Relative tolerances vs protocol goldens (E2E regenerated curves may differ slightly).
 MONO_RG_REL_TOL = 0.10
@@ -614,6 +618,22 @@ def _pr_distribution_metric(parsed_ref: Dict[str, Any], parsed_pipe: Dict[str, A
     return float(np.mean(np.abs(p1 - p2) / (np.abs(p1) + np.abs(p2) + eps)))
 
 
+def _load_kratky_reference(meta: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
+    path = os.path.join(REFERENCE_MONO_DIR, meta["kratky_params"])
+    with open(path, "r", encoding="utf-8") as f:
+        return path, yaml.safe_load(f) or {}
+
+
+def _run_kratky(sub: str, output_dir: str, rg_nm: float, i0: Optional[float]) -> Dict[str, Any]:
+    out_k = analyze_kratky(sub, output_dir=output_dir, rg_nm=rg_nm, i0=i0, use_cache=False)
+    return {
+        "classification": _as_scalar(out_k.get("classification")),
+        "x_max": _as_scalar(out_k.get("x_max")),
+        "y_max": _as_scalar(out_k.get("y_max")),
+        "results_path": _as_scalar(out_k.get("results_path")),
+    }
+
+
 def _guinier_results_path_for_stem(stem: str) -> str:
     return os.path.join(MONO_GUINIER_DIR, f"{stem}_results.txt")
 
@@ -659,19 +679,32 @@ def run_monodisperse_skills() -> Dict[str, Any]:
     for sub in sub_paths:
         stem = _sample_stem_from_sub_path(sub)
         g = guinier_by_stem[stem]
-        out_k = analyze_kratky(
+        kratky_by_stem[stem] = _run_kratky(
             sub,
-            output_dir=MONO_KRATKY_DIR,
-            rg_nm=float(g["rg"]),
-            i0=float(g["i0"]) if g.get("i0") is not None else None,
-            use_cache=False,
+            MONO_KRATKY_DIR,
+            float(g["rg"]),
+            float(g["i0"]) if g.get("i0") is not None else None,
         )
-        kratky_by_stem[stem] = {
-            "classification": _as_scalar(out_k.get("classification")),
-            "x_max": _as_scalar(out_k.get("x_max")),
-            "y_max": _as_scalar(out_k.get("y_max")),
-            "results_path": _as_scalar(out_k.get("results_path")),
-        }
+
+    sub_by_key: Dict[str, str] = {}
+    for sub in sub_paths:
+        key = _protocol_key_from_sub_path(sub)
+        if key:
+            sub_by_key[key] = sub
+
+    # --- analyze-kratky pinned to the reference Rg/I0 (protocol keys) ---
+    # The dimensionless peak scales with Rg and I0, so the peak comparison uses
+    # the reference's own Guinier values and stays independent of the Guinier default.
+    os.makedirs(MONO_KRATKY_PINNED_DIR, exist_ok=True)
+    kratky_pinned_by_key: Dict[str, Dict[str, Any]] = {}
+    for key, meta in samples_meta.items():
+        sub = sub_by_key.get(key)
+        if not sub:
+            continue  # reported by compare_monodisperse_to_reference
+        _, ref_k = _load_kratky_reference(meta)
+        kratky_pinned_by_key[key] = _run_kratky(
+            sub, MONO_KRATKY_PINNED_DIR, float(ref_k["rg_nm"]), float(ref_k["i0"])
+        )
 
     # --- fit_distances auto smoke (Shannon×α + shape_tight_extent; all samples) ---
     smoke_out_by_stem: Dict[str, Dict[str, Any]] = {}
@@ -691,11 +724,6 @@ def run_monodisperse_skills() -> Dict[str, Any]:
 
     # --- pinned GNOM refine (protocol refine keys only) ---
     refine_out_by_key: Dict[str, Dict[str, Any]] = {}
-    sub_by_key: Dict[str, str] = {}
-    for sub in sub_paths:
-        key = _protocol_key_from_sub_path(sub)
-        if key:
-            sub_by_key[key] = sub
 
     for key, meta in samples_meta.items():
         if str(meta.get("mode") or "") != "refine":
@@ -728,6 +756,7 @@ def run_monodisperse_skills() -> Dict[str, Any]:
         "sub_paths": sub_paths,
         "guinier_by_stem": guinier_by_stem,
         "kratky_by_stem": kratky_by_stem,
+        "kratky_pinned_by_key": kratky_pinned_by_key,
         "smoke_out_by_stem": smoke_out_by_stem,
         "refine_out_by_key": refine_out_by_key,
         "sub_by_key": sub_by_key,
@@ -813,6 +842,7 @@ def compare_monodisperse_to_reference(run_state: Dict[str, Any]):
     samples_meta: Dict[str, Any] = manifest.get("samples") or {}
     guinier_by_stem = run_state["guinier_by_stem"]
     kratky_by_stem = run_state["kratky_by_stem"]
+    kratky_pinned_by_key = run_state["kratky_pinned_by_key"]
     refine_out_by_key = run_state["refine_out_by_key"]
     sub_by_key = run_state["sub_by_key"]
 
@@ -843,22 +873,21 @@ def compare_monodisperse_to_reference(run_state: Dict[str, Any]):
         if rg_err > MONO_RG_REL_TOL:
             failures.append(f"{key} Guinier Rg rel_err={rg_err:.3f} > {MONO_RG_REL_TOL}")
 
-        # Kratky
-        ref_k_path = os.path.join(REFERENCE_MONO_DIR, meta["kratky_params"])
-        with open(ref_k_path, "r", encoding="utf-8") as f:
-            ref_k = yaml.safe_load(f) or {}
+        # Kratky: classification from the pipeline chain, peak from the pinned run
+        ref_k_path, ref_k = _load_kratky_reference(meta)
         pipe_k = kratky_by_stem[stem]
         ref_cls = str(ref_k.get("classification") or "").strip().lower()
         pipe_cls = str(pipe_k.get("classification") or "").strip().lower()
         if ref_cls and pipe_cls != ref_cls:
             failures.append(f"{key} Kratky classification {pipe_cls!r} != {ref_cls!r}")
-        x_err = _rel_err(float(pipe_k["x_max"]), float(ref_k["x_max"]))
-        y_err = _rel_err(float(pipe_k["y_max"]), float(ref_k["y_max"]))
+        pinned_k = kratky_pinned_by_key[key]
+        x_err = _rel_err(float(pinned_k["x_max"]), float(ref_k["x_max"]))
+        y_err = _rel_err(float(pinned_k["y_max"]), float(ref_k["y_max"]))
         kratky_metric = max(x_err, y_err)
         kratky_rows.append(
             {
                 "reference": f"{key}:{os.path.basename(ref_k_path)}",
-                "generated": stem,
+                "generated": f"{stem}:pinned",
                 "metric": float(kratky_metric),
             }
         )
@@ -1081,9 +1110,29 @@ def run_polydisperse_pipeline() -> Dict[str, Any]:
     }
 
 
+def _load_poly_baseline() -> Dict[str, Any]:
+    with open(POLY_BASELINE_PATH, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f) or {}
+
+
+def _load_auto_fit_sizes_baseline(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Return an auto fit_sizes baseline in the shape of ``parse_gnom_out``."""
+    r, dr = np.loadtxt(
+        os.path.join(BASELINES_DIR, entry["dr"]), delimiter=",", skiprows=1, unpack=True
+    )
+    return {"real_space_rmax": float(entry["rmax_nm"]), "distribution": (r, dr, None)}
+
+
 def compare_polydisperse_to_reference(run_state: Dict[str, Any]):
-    """Compare poly Guinier Rg and fit_sizes D(R)/rmax to reference_poly goldens."""
+    """
+    Compare poly Guinier Rg and fit_sizes D(R)/rmax.
+
+    Guinier and optimize-mode fit_sizes use ``baselines/poly.yml``; refine-mode
+    fit_sizes uses the reference_poly goldens.
+    """
     samples_meta: Dict[str, Any] = (run_state["manifest"].get("samples") or {})
+    baseline = _load_poly_baseline()
+    baseline_samples: Dict[str, Any] = baseline.get("samples") or {}
     guinier_by_key = run_state["guinier_by_key"]
     sizes_out_by_key = run_state["sizes_out_by_key"]
     failures: List[str] = []
@@ -1091,13 +1140,19 @@ def compare_polydisperse_to_reference(run_state: Dict[str, Any]):
     sizes_rows = []
 
     for key, meta in samples_meta.items():
-        ref_g_path = os.path.join(REFERENCE_POLY_DIR, meta["guinier_results"])
-        ref_g = parse_guinier_results_txt(ref_g_path)
+        base = baseline_samples.get(key)
+        if not base:
+            failures.append(f"{key}: missing baseline in {POLY_BASELINE_PATH}")
+            continue
         pipe_g = guinier_by_key[key]
-        rg_err = _rel_err(pipe_g["rg"], ref_g["rg"])
+        if pipe_g.get("source") != baseline["guinier_source"]:
+            failures.append(
+                f"{key} Guinier source {pipe_g.get('source')!r} != {baseline['guinier_source']!r}"
+            )
+        rg_err = _rel_err(pipe_g["rg"], float(base["rg_nm"]))
         guinier_rows.append(
             {
-                "reference": f"{key}:{os.path.basename(ref_g_path)}",
+                "reference": f"{key}:{os.path.basename(POLY_BASELINE_PATH)}",
                 "generated": key,
                 "metric": float(rg_err),
             }
@@ -1107,8 +1162,16 @@ def compare_polydisperse_to_reference(run_state: Dict[str, Any]):
 
         out_sz = sizes_out_by_key[key]
         best = _as_scalar(out_sz.get("best_gnom_out_path"))
-        ref_out_path = os.path.join(REFERENCE_POLY_DIR, meta["best_out_path"])
-        parsed_ref = parse_gnom_out(ref_out_path)
+        if str(meta.get("mode") or "") == "refine":
+            ref_out_path = os.path.join(REFERENCE_POLY_DIR, meta["best_out_path"])
+            parsed_ref = parse_gnom_out(ref_out_path)
+        else:
+            auto_base = base.get("auto_fit_sizes")
+            if not auto_base:
+                failures.append(f"{key}: missing auto_fit_sizes baseline in {POLY_BASELINE_PATH}")
+                continue
+            ref_out_path = auto_base["dr"]
+            parsed_ref = _load_auto_fit_sizes_baseline(auto_base)
         parsed_pipe = parse_gnom_out(str(best))
         # Prefer rmax from passport / distribution extent
         rmax_ref = parsed_ref.get("real_space_rmax")

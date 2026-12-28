@@ -3,13 +3,22 @@ description:
 alwaysApply: true
 ---
 
-When running any Python code or installing packages, use the lab conda env when it exists:
+When running any Python code or installing packages, use the `dev_autosaxs` conda env of the current machine.
+
+Laptop (mikllaptop):
 
 - Python: `/home/mikl/.conda/envs/dev_autosaxs/bin/python`
 - pip: `/home/mikl/.conda/envs/dev_autosaxs/bin/pip`
 
-On Cursor Cloud Agent VMs that conda env is not present. Use the environment venv instead:
+VPS (xanes-vps):
+
+- Python: `/home/mslifar/miniconda3/envs/dev_autosaxs/bin/python`
+- pip: `/home/mslifar/miniconda3/envs/dev_autosaxs/bin/pip`
+
+On Cursor Cloud Agent VMs neither conda env is present. Use the environment venv if it exists:
 
 - Python: `/home/ubuntu/.venvs/autosaxs/bin/python`
 - pip: `/home/ubuntu/.venvs/autosaxs/bin/pip`
 - CLI: `/home/ubuntu/.venvs/autosaxs/bin/autosaxs`
+
+If that venv is missing, create a venv and install the repo into it with `pip install -e ".[gui,dev]" pytest`.

@@ -7,6 +7,9 @@ Inocation examples:
 /commit "commit message"
 /commit "commit message" version=new.version.update.to
 
+This workflow runs only on the laptop (mikllaptop), which owns pushing `main`.
+On the VPS (`/home/mslifar/KurchatovCoop/autosaxs`), do not run this workflow. To check changes there, run `MPLBACKEND=Agg bash helpers/run_tests.sh` from the repo root.
+
 When the command is invoked, you should follow these steps:
 
 Run `git status`:

@@ -8,15 +8,19 @@
 
 ## Workspace layout
 
+The laptop (`/home/mikl/KurchatovCoop/`) and the VPS (`/home/mslifar/KurchatovCoop/`) share this layout:
+
 | Path | What it is |
 |------|------------|
-| `/home/mikl/KurchatovCoop/autosaxs/` | **Package git repo** — `pyproject.toml`, `src/`, tests, docs, `.cursor/` (→ GitHub `autoSAXS`) |
-| `/home/mikl/KurchatovCoop/autosaxs/src/` | **Installable packages** (`autosaxs`, `guisaxs_skills`, `guisaxs_liveview`) |
-| `/home/mikl/KurchatovCoop/saxsprocessing/` | **Lab / experiments** (notebooks, one-off scripts); not a git repo; assumes `autosaxs` is installed |
-| `/home/mikl/KurchatovCoop/` | **Parent workspace** — validation data, sample TIFFs, experiment outputs |
-| `/home/mikl/KurchatovCoop/.cursor` | Symlink → `autosaxs/.cursor` |
+| `~/KurchatovCoop/autosaxs/` | **Package git repo** — `pyproject.toml`, `src/`, tests, docs, `.cursor/` (→ GitHub `autoSAXS`) |
+| `~/KurchatovCoop/autosaxs/src/` | **Installable packages** (`autosaxs`, `guisaxs_skills`, `guisaxs_liveview`) |
+| `~/KurchatovCoop/saxsprocessing/` | **Lab / experiments** (notebooks, one-off scripts); not a git repo; assumes `autosaxs` is installed |
+| `~/KurchatovCoop/` | **Parent workspace** — validation data, sample TIFFs, experiment outputs |
+| `/home/mikl/KurchatovCoop/.cursor` | Laptop only: symlink → `autosaxs/.cursor` |
 
-Real-data tests expect validation fixtures under **`/home/mikl/KurchatovCoop/validation/`** (setup: `scripts/setup_validation_data.py`).
+Real-data tests expect validation fixtures under **`~/KurchatovCoop/validation/`**, next to the repo (setup: `scripts/setup_validation_data.py`, which reads protocol trees from `~/tmp/test_autosaxs/test_protocol/`).
+
+The laptop owns landing on and pushing `main` (`.cursor/commands/commit.md`). On the VPS, work on feature branches.
 
 ---
 
@@ -238,16 +242,18 @@ Help assets live in `autosaxs/resources/help/guisaxs_liveview/`.
 
 ### Python environment
 
-Use conda env **`dev_autosaxs`**:
+Use conda env **`dev_autosaxs`**. `python`, `pip` and `autosaxs` are in its `bin/`:
 
-- Python: `/home/mikl/.conda/envs/dev_autosaxs/bin/python`
-- pip: `/home/mikl/.conda/envs/dev_autosaxs/bin/pip`
+- Laptop: `/home/mikl/.conda/envs/dev_autosaxs/bin/`
+- VPS: `/home/mslifar/miniconda3/envs/dev_autosaxs/bin/`
 
-`helpers/run_tests.sh` (lab gate) uses these paths. Cloud / portable gate: `helpers/run_portable_gate.sh` (see Tests).
+`helpers/run_tests.sh` (lab gate) uses `$PYTHON` when set, otherwise the laptop env if present, otherwise the VPS env. Cloud / portable gate: `helpers/run_portable_gate.sh` (see Tests).
+
+Both gates also need `pytest`, `import-linter` (`dev` extra), the `gui` extra, ATSAS 3.2.1, `xvfb-run` and the Qt/X11 system libraries. Known-good versions: `PyQt5==5.15.11` (newer releases crash under xvfb on the VPS) and `import-linter==2.15` (2.16+ rejects `guisaxs_skills.ui`, which has no `__init__.py`).
 
 ### ATSAS
 
-`import autosaxs` checks ATSAS **3.2.1** via `dammif -v` on PATH. Missing/wrong version → `RuntimeError`.
+`import autosaxs` does not probe ATSAS. `autosaxs doctor` and the first ATSAS-backed skill check for ATSAS **3.2.1** via `dammif -v` on PATH. A missing or different version warns once, and skills marked `@require_atsas` raise `RuntimeError` when ATSAS is unavailable.
 
 ### Skills contract
 
@@ -276,8 +282,8 @@ Two commit gates:
 
 | Gate | Script | Where | What |
 |------|--------|-------|------|
-| **Portable** | `helpers/run_portable_gate.sh` | Cloud Agents / any checkout | `lint-imports` + `tests/must-run/skills` + `tests/must-run/guisaxs_liveview/light` (xvfb). Resolves repo from script location; `PYTHON` or `python3`. **Skips** `real_data` and `liveview/pipeline`. |
-| **Lab** | `helpers/run_tests.sh` | Mikhail’s lab conda | Portable suites **plus** `real_data/light`+`heavy` and `liveview/pipeline`. Hardcoded `dev_autosaxs` + lab checkout paths. |
+| **Portable** | `helpers/run_portable_gate.sh` | Cloud Agents / any checkout | `lint-imports` + `tests/must-run/skills` + `tests/must-run/guisaxs_liveview/light` (xvfb). Resolves repo from script location; `PYTHON` or `python3`. Needs a sibling `validation/` directory to exist. **Skips** `real_data` and `liveview/pipeline`. |
+| **Lab** | `helpers/run_tests.sh` | Laptop and VPS `dev_autosaxs` | Portable suites **plus** `real_data/light`+`heavy` and `liveview/pipeline`. Resolves repo from script location; Python as in Python environment. Reinstalls `.[gui]` with `PyQt5<=5.15.11`. |
 
 Portable / lab shared suites:
 
@@ -290,7 +296,7 @@ Lab-only:
 
 | Location | What |
 |----------|------|
-| `tests/must-run/real_data/light/` | Scientific light: calib→integrate→subtract; mono (no DAM); poly Pt_NPs vs `reference_poly` (no MIXTURE) |
+| `tests/must-run/real_data/light/` | Scientific light: calib→integrate→subtract; mono (no DAM); poly Pt_NPs vs in-repo `tests/must-run/real_data/baselines/` (Guinier, auto `fit_sizes`) and `reference_poly` (refine `fit_sizes`), no MIXTURE |
 | `tests/must-run/real_data/heavy/` | `model_dam` smoke (ihs27) — **only after light green** |
 | `tests/must-run/guisaxs_liveview/pipeline/` | One golden mono watchdir path (no DAM) + light misuse |
 
@@ -333,13 +339,16 @@ Code under `src/` is SSOT when a doc drifts; update the doc.
 **End users (Linux / Windows):** see [`INSTALL.md`](INSTALL.md) — Miniconda once, then double-click the installer ZIP (`scripts/pack_installers.sh` builds `dist/autoSAXS-installer-*.zip`).
 
 ```bash
-cd /home/mikl/KurchatovCoop/autosaxs
-/home/mikl/.conda/envs/dev_autosaxs/bin/pip install -e ".[gui]"
-/home/mikl/.conda/envs/dev_autosaxs/bin/autosaxs doctor
-/home/mikl/.conda/envs/dev_autosaxs/bin/autosaxs --help
-/home/mikl/.conda/envs/dev_autosaxs/bin/python -m guisaxs_skills      # skills console
-/home/mikl/.conda/envs/dev_autosaxs/bin/python -m guisaxs_liveview     # liveview
+cd ~/KurchatovCoop/autosaxs
+BIN=/home/mikl/.conda/envs/dev_autosaxs/bin   # VPS: /home/mslifar/miniconda3/envs/dev_autosaxs/bin
+$BIN/pip install -e ".[gui,dev]" pytest PyQt5==5.15.11 import-linter==2.15
+$BIN/autosaxs doctor
+$BIN/autosaxs --help
+$BIN/python -m guisaxs_skills      # skills console
+$BIN/python -m guisaxs_liveview     # liveview
 ```
+
+On the VPS, run the lab gate with `MPLBACKEND=Agg bash helpers/run_tests.sh`.
 
 Headless GUI tests: `xvfb-run -a python -m pytest tests/must-run/guisaxs_liveview/light tests/must-run/guisaxs_liveview/pipeline --import-mode=importlib`
 
@@ -347,18 +356,20 @@ Headless GUI tests: `xvfb-run -a python -m pytest tests/must-run/guisaxs_livevie
 
 ## Cursor Cloud specific instructions
 
-Cloud Agent VMs do not have the lab conda env (`/home/mikl/.conda/envs/dev_autosaxs`). Environment install creates a venv and an editable install of this repo:
+Cloud Agent VMs do not have the `dev_autosaxs` conda env. Some environments create a venv with an editable install of this repo:
 
 - Python: `/home/ubuntu/.venvs/autosaxs/bin/python`
 - pip: `/home/ubuntu/.venvs/autosaxs/bin/pip`
 - CLI: `/home/ubuntu/.venvs/autosaxs/bin/autosaxs`
 - GUIs: `/home/ubuntu/.venvs/autosaxs/bin/guisaxs-skills` and `guisaxs-liveview`
 
+If that venv is missing, create one and install the repo into it with the same packages as in Install & dev commands.
+
 Launch GUIs from a writable directory (for example `/tmp/saxs-watch`). `guisaxs-liveview` treats the current directory as the watch folder when it is writable.
 
-`autosaxs doctor` is the health check. It exits 0 when core dependencies are present. ATSAS is proprietary and is not installed here; doctor reports it as an optional warning. Skills that call ATSAS (`fit_distances`, `fit_sizes`, `calc_profile`, `model_bodies`, `model_dam`, `model_mixture`, `process_monodisperse`, `process_polydisperse`) will not run. Calibration, integration, subtraction, Guinier, plots, DENSS, McSAS, and `model_lc` do not need ATSAS.
+`autosaxs doctor` is the health check. It exits 0 when core dependencies are present. ATSAS is proprietary. The autoSAXS Project cloud environment has ATSAS 3.2.1 on PATH; check with `dammif -v`. Where ATSAS is absent, doctor reports an optional warning and skills that call ATSAS (`fit_distances`, `fit_sizes`, `calc_profile`, `model_bodies`, `model_dam`, `model_mixture`, `process_monodisperse`, `process_polydisperse`) will not run. Calibration, integration, subtraction, Guinier, plots, DENSS, McSAS, and `model_lc` do not need ATSAS.
 
-`tests/must-run/skills/` is the suite that runs without external beamline fixtures. Two mixture contract tests still call the ATSAS gate and fail until ATSAS is on `PATH`. Real-data and liveview **pipeline** tests expect validation data from `scripts/setup_validation_data.py` under a sibling `validation/` tree that is not in this repository. On Cloud Agents run `PYTHON=/home/ubuntu/.venvs/autosaxs/bin/python helpers/run_portable_gate.sh` (not the lab `run_tests.sh`).
+`tests/must-run/skills/` is the suite that runs without external beamline fixtures. Two mixture contract tests still call the ATSAS gate and fail when ATSAS is not on `PATH`. Real-data and liveview **pipeline** tests expect validation data from `scripts/setup_validation_data.py` under a sibling `validation/` tree that is not in this repository. On Cloud Agents run `PYTHON=<venv>/bin/python helpers/run_portable_gate.sh` (not the lab `run_tests.sh`).
 
 Set `MPLBACKEND=Agg` for headless matplotlib. Headless GUI tests need `xvfb-run` (already installed by the environment).
 

@@ -1,0 +1,16 @@
+# Regression baselines for the Pt_NPs polydisperse gate under the current defaults.
+# Recorded at d99bc16: classical fit_guinier and Fast AutoGNOM fit_sizes.
+# The reference_poly Guinier files and the Pt_NPs_30 optimize-mode D(R) were
+# recorded with the older adaptive Guinier and legacy fit_sizes search.
+# Refine-mode D(R) is still compared with reference_poly.
+guinier_source: classical
+samples:
+  Pt_NPs_30:
+    rg_nm: 1.0312
+    auto_fit_sizes:
+      rmax_nm: 2.4578
+      dr: Pt_NPs_30_dr.csv
+  Pt_NPs_70:
+    rg_nm: 1.2934
+  Pt_NPs_110:
+    rg_nm: 1.5627

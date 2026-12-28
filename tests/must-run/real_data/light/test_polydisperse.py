@@ -1,4 +1,4 @@
-"""Light real-data: Pt_NPs polydisperse Guinier + fit_sizes vs reference_poly (no MIXTURE)."""
+"""Light real-data: Pt_NPs polydisperse Guinier + fit_sizes vs baselines and reference_poly (no MIXTURE)."""
 
 from __future__ import annotations
 

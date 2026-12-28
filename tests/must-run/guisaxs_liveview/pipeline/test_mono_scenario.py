@@ -27,6 +27,7 @@ def test_guisaxs_liveview_monodisperse_scenario():
 
     watchdir = _test_watchdir("test_liveview")
     _rm_tree_contents(watchdir)
+    _write_mono_scenario_buffer_rules(watchdir)
 
     from PyQt5.QtCore import Qt
     from PyQt5.QtTest import QTest
@@ -122,19 +123,11 @@ def test_guisaxs_liveview_monodisperse_scenario():
             _configure_monodisperse_shape(app, right, win, enable_dammif=False)
 
             # Sample TIFF → integrate + subtract + analysis (no DAM)
+            _assert_sample_paired(win, watchdir / sam_name, int_buf)
             _atomic_copy_into_watchdir(sample_src, watchdir)
             int_sam = watchdir / "averaged" / f"int_{sample_token}.dat"
             sub_out = watchdir / "subtracted" / f"sub_{sample_token}.dat"
-            ok_outputs = _wait_until(
-                app,
-                lambda: int_sam.is_file()
-                and int_sam.stat().st_size > 0
-                and sub_out.is_file()
-                and sub_out.stat().st_size > 0,
-                timeout,
-                abort_if=abort,
-            )
-            assert ok_outputs and not abort(), f"Missing int/sub outputs for {sample_token}"
+            _wait_sample_outputs(app, win, int_sam=int_sam, sub_out=sub_out, timeout=timeout)
 
             _wait_mono_analysis_artifacts(
                 app,

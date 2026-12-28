@@ -23,5 +23,6 @@ Direct edges only (`allow_indirect_imports = True`); `exclude_type_checking_impo
 
 ## Related
 
-- Portable gate runs `lint-imports`: `helpers/run_portable_gate.sh`
+- Both gates run `lint-imports`: `helpers/run_portable_gate.sh`, `helpers/run_tests.sh`
+- `guisaxs_skills.ui` has no `__init__.py`; import-linter 2.16+ rejects it as a missing module, 2.15 accepts it
 - Architecture plan P4
