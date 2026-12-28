@@ -12,6 +12,7 @@ Primary monodisperse scenario (``test_guisaxs_liveview_monodisperse_scenario``):
   - Integrate sample → subtract → Guinier → Kratky → fit_distances (auto)
   - When ``reference_mono`` has refine knobs: monodisperse → Adjust → set params → Confirm
 - Closing the main window aborts waits (test must not keep driving a dead app)
+- Waits fail fast when a sample stays parked waiting for a buffer
 - Compare integrated/subtracted curves to validation regression baselines
 
 Shared helpers for commit-gate and optional liveview GUI tests.
@@ -78,6 +79,8 @@ _MONO_SCENARIO_PAIRS: List[Tuple[str, str, str, str]] = [
     ("ihs29", "ihs29_buffer.tif", "ihs29_94.6_sample.tif", "ihs29_94.6_sample"),
 ]
 _SAMPLE_OUTPUTS_TIMEOUT_SEC = 120.0
+# Long enough for a buffer dropped alongside its sample to be detected and settle.
+_PARKED_SAMPLE_GRACE_SEC = 5.0
 _MONO_DAM_KEY = "ihs27"
 _MONO_DAM_N_RUNS = 3
 REFERENCE_MONO_MANIFEST = os.path.join(VALIDATION_DIR, "reference_mono", "manifest.yml")
@@ -94,6 +97,28 @@ def _process_events(app: Any) -> None:
         return
 
 
+def _parked_sample_diagnostics(app: Any) -> str:
+    """Describe samples parked for a buffer in an idle liveview window, or return ""."""
+    from guisaxs_skills.liveview.pipeline.buffer_match import resolve_liveview_match
+    from guisaxs_skills.liveview.session.sample import Sample
+    from guisaxs_skills.liveview.window import LiveviewMainWindow
+
+    for win in app.topLevelWidgets():
+        if not isinstance(win, LiveviewMainWindow) or _window_gone(win):
+            continue
+        executor = win._controller.executor  # noqa: SLF001
+        if executor.awaiting_buffer_count == 0 or not executor.is_idle():
+            continue
+        state = win._state  # noqa: SLF001
+        return "\n".join(
+            resolve_liveview_match(
+                state, Sample.from_path(item.path, boarding=state.intake_mode)
+            ).diagnostics
+            for item in executor._awaiting_buffer.values()  # noqa: SLF001
+        )
+    return ""
+
+
 def _wait_until(
     app: Any,
     predicate,
@@ -102,7 +127,14 @@ def _wait_until(
     step_sec: float = 0.05,
     abort_if=None,
 ) -> bool:
+    """
+    Pump Qt events until ``predicate`` holds; False on timeout or abort.
+
+    Raises ``AssertionError`` when an idle liveview window keeps a sample parked
+    waiting for a buffer, since waiting longer cannot release it.
+    """
     deadline = time.monotonic() + float(timeout_sec)
+    parked_since: Optional[float] = None
     while time.monotonic() < deadline:
         if abort_if is not None:
             try:
@@ -116,6 +148,13 @@ def _wait_until(
                 return True
         except Exception:
             pass
+        parked = _parked_sample_diagnostics(app)
+        if not parked:
+            parked_since = None
+        elif parked_since is None:
+            parked_since = time.monotonic()
+        elif time.monotonic() - parked_since >= _PARKED_SAMPLE_GRACE_SEC:
+            raise AssertionError(f"Liveview sample is parked waiting for a buffer:\n{parked}")
         time.sleep(max(0.01, float(step_sec)))
     return False
 
@@ -363,28 +402,30 @@ def _subtract_q_window_from_validation_config() -> Tuple[float, float]:
     return 4.5, 5.5
 
 
-def _write_mono_scenario_buffer_rules(watchdir: Path) -> None:
+def _set_ihs_buffer_rules(win: Any, *, shared_buffer: Optional[str] = None) -> None:
     """
-    Pair each scenario sample with its buffer in the watchdir ``config.conf``.
+    Write IHS buffer rules to the watchdir ``config.conf`` of a live window.
 
     The default rule expects ``<stem>_sample`` / ``<stem>_buffer``, but the IHS
-    fixtures are named ``ihs27_95.9_sample`` and ``ihs27_buffer``.
+    fixtures are named ``ihs27_95.9_sample`` and ``ihs27_buffer``. By default each
+    sample pairs with its own buffer. ``shared_buffer`` (a buffer stem such as
+    ``ihs27_buffer``) pairs every IHS sample with that one buffer.
     """
     import yaml
     from guisaxs_skills.liveview.session.watchdir_config import (
         root_config_path,
         validate_config_text,
-        write_config_text,
     )
 
-    rules = {
-        f"int_{sample_token}.dat": f"int_{Path(buf_name).stem}.dat"
-        for _key, buf_name, _sam_name, sample_token in _MONO_SCENARIO_PAIRS
-    }
+    if shared_buffer is None:
+        rules = {"int_ihs{n}_*_sample.dat": "int_ihs{n}_buffer.dat"}
+    else:
+        rules = {"int_ihs*_sample.dat": f"int_{shared_buffer}.dat"}
     text = yaml.safe_dump({"buffer_rules": rules}, sort_keys=False)
     err = validate_config_text(text)
     assert err is None, err
-    write_config_text(root_config_path(watchdir), text)
+    path = root_config_path(Path(win._state.watchdir))  # noqa: SLF001
+    win._controller.session.save_configuration_text(path, text)  # noqa: SLF001
 
 
 def _assert_sample_paired(win: Any, sample_path: Path, int_buf: Path) -> None:
@@ -403,26 +444,14 @@ def _assert_sample_paired(win: Any, sample_path: Path, int_buf: Path) -> None:
 def _wait_sample_outputs(
     app: Any, win: Any, *, int_sam: Path, sub_out: Path, timeout: float
 ) -> None:
-    """Wait for a sample's integrated and subtracted curves; fail fast without a buffer."""
-    executor = win._controller.executor  # noqa: SLF001
+    """Wait for a sample's integrated and subtracted curves within a short budget."""
 
     def _ready() -> bool:
         return all(p.is_file() and p.stat().st_size > 0 for p in (int_sam, sub_out))
 
-    def _blocked() -> bool:
-        return (
-            _window_gone(win)
-            or executor.awaiting_buffer_count > 0
-            or bool(executor.dispatch_hold)
-        )
-
     limit = min(_SAMPLE_OUTPUTS_TIMEOUT_SEC, timeout)
-    ok = _wait_until(app, _ready, limit, abort_if=_blocked)
-    assert ok, (
-        f"Missing int/sub outputs for {int_sam.name} within {limit:.0f}s "
-        f"(awaiting buffer: {executor.awaiting_buffer_count}, "
-        f"hold: {executor.dispatch_hold_reason or 'none'})"
-    )
+    ok = _wait_until(app, _ready, limit, abort_if=lambda: _window_gone(win))
+    assert ok, f"Missing int/sub outputs for {int_sam.name} within {limit:.0f}s"
 
 
 def _reset_buffer_via_ui(app: Any, win: Any, left: Any, timeout: float) -> None:

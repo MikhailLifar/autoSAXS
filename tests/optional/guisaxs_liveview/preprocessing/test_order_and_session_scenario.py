@@ -31,6 +31,7 @@ def test_order_and_session_scenario():
     win.raise_()
     win.activateWindow()
     _process_events(app)
+    _set_ihs_buffer_rules(win)
 
     def note(phase, observed, expected, severity="ux", cause="", fix=""):
         record_finding(
@@ -79,7 +80,10 @@ def test_order_and_session_scenario():
         assert _wait_until_queue_idle(app, win, timeout)
 
         _phase("2 set buffer after sample already integrated without buffer")
-        # Integrate sample without buffer first
+        # Integrate sample without buffer first. A fresh session enables the
+        # buffer stage from config.conf, so turn it off before this drop.
+        _reset_buffer_via_ui(app, win, left, timeout)
+        assert not win._state.buffer_ready()  # noqa: SLF001
         _atomic_copy_into_watchdir(sam, watchdir)
         int_sam = watchdir / "averaged" / "int_ihs27_95.9_sample.dat"
         ok_sam = _wait_until(
@@ -118,6 +122,7 @@ def test_order_and_session_scenario():
         _set_buffer_and_subtract_options(
             app, win, left, int_buf=int_buf28, q_min=q_min, q_max=q_max, timeout=timeout
         )
+        _assert_sample_paired(win, watchdir / sam28.name, int_buf28)
         _atomic_copy_into_watchdir(sam28, watchdir)
         sub28 = watchdir / "subtracted" / "sub_ihs28_95.2_sample.dat"
         ok_sub = _wait_until(

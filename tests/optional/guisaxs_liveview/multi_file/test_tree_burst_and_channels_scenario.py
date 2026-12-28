@@ -37,6 +37,7 @@ def test_tree_burst_and_channels_scenario():
     win.raise_()
     win.activateWindow()
     _process_events(app)
+    _set_ihs_buffer_rules(win, shared_buffer="ihs27_buffer")
 
     def note(phase, observed, expected, severity="ux", cause="", fix=""):
         record_finding(
@@ -78,6 +79,8 @@ def test_tree_burst_and_channels_scenario():
 
         burst_stems = list(_IHS_SAMPLE_STEMS[:5])
         _phase(f"1 burst {len(burst_stems)} TREE samples")
+        for stem in burst_stems:
+            _assert_sample_paired(win, _tree_sample_dir(watchdir, stem) / f"{stem}.tif", int_buf)
         dests = _burst_copy_samples_into_tree(watchdir, burst_stems)
         assert len(dests) == len(burst_stems)
         ok_burst = _wait_tree_subs(app, win, watchdir, burst_stems, timeout=timeout)

@@ -42,6 +42,7 @@ def test_boarding_and_junk_scenario():
     win.raise_()
     win.activateWindow()
     _process_events(app)
+    _set_ihs_buffer_rules(win)
 
     findings_local = []
 
@@ -128,6 +129,9 @@ def test_boarding_and_junk_scenario():
         # --- 5. Valid 2D buffer + sample (no buffer set → no subtract) ---
         _phase("5 valid buffer+sample no subtract")
         _set_intake_mode(app, right, "2d")
+        # A fresh session enables the buffer stage from config.conf; turn it off here.
+        _reset_buffer_via_ui(app, win, left, timeout)
+        assert not win._state.buffer_ready()  # noqa: SLF001
         buf_src = Path(VALIDATION_RAW) / "ihs27_buffer.tif"
         _atomic_copy_into_watchdir(buf_src, watchdir)
         int_buf = watchdir / "averaged" / "int_ihs27_buffer.dat"
@@ -140,6 +144,7 @@ def test_boarding_and_junk_scenario():
         assert ok_buf and not abort(), f"Buffer integrate missing {int_buf}"
         assert _wait_until_queue_idle(app, win, timeout)
         # Do not set session buffer — sample should integrate only
+        _assert_sample_paired(win, watchdir / sample_src.name, int_buf)
         _atomic_copy_into_watchdir(sample_src, watchdir)
         # May overwrite prior int — wait idle
         assert _wait_until_queue_idle(app, win, timeout)

@@ -27,7 +27,6 @@ def test_guisaxs_liveview_monodisperse_scenario():
 
     watchdir = _test_watchdir("test_liveview")
     _rm_tree_contents(watchdir)
-    _write_mono_scenario_buffer_rules(watchdir)
 
     from PyQt5.QtCore import Qt
     from PyQt5.QtTest import QTest
@@ -42,6 +41,7 @@ def test_guisaxs_liveview_monodisperse_scenario():
     win.raise_()
     win.activateWindow()
     _process_events(app)
+    _set_ihs_buffer_rules(win)
 
     try:
         left = win._left  # noqa: SLF001

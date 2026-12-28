@@ -31,6 +31,7 @@ def test_mono_arming_and_adjust_scenario():
     win.raise_()
     win.activateWindow()
     _process_events(app)
+    _set_ihs_buffer_rules(win)
 
     def note(phase, observed, expected, severity="ux", cause="", fix=""):
         record_finding(
@@ -65,6 +66,7 @@ def test_mono_arming_and_adjust_scenario():
         # Ensure mono closed/disarmed
         _close_monodisperse(app, right, win)
         assert not win._state.monodisperse_armed  # noqa: SLF001
+        _assert_sample_paired(win, watchdir / sam.name, int_buf)
         _atomic_copy_into_watchdir(sam, watchdir)
         sub = watchdir / "subtracted" / f"sub_{token}.dat"
         assert _wait_until(
@@ -114,6 +116,7 @@ def test_mono_arming_and_adjust_scenario():
         )
         _arm_monodisperse(right)
         _configure_monodisperse_shape(app, right, win, enable_dammif=False)
+        _assert_sample_paired(win, watchdir / sam28.name, int_buf28)
         _atomic_copy_into_watchdir(sam28, watchdir)
         _wait_mono_analysis_artifacts(
             app, win, watchdir, sample_token=token28, expect_dam=False, timeout=timeout
@@ -187,6 +190,7 @@ def test_mono_arming_and_adjust_scenario():
         _set_buffer_and_subtract_options(
             app, win, left, int_buf=int_buf29, q_min=q_min, q_max=q_max, timeout=timeout
         )
+        _assert_sample_paired(win, watchdir / sam29.name, int_buf29)
         _atomic_copy_into_watchdir(sam29, watchdir)
         sub29 = watchdir / "subtracted" / f"sub_{token29}.dat"
         assert _wait_until(app, lambda: sub29.is_file(), timeout, abort_if=abort)

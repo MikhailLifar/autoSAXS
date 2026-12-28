@@ -42,9 +42,9 @@ def _wait_with_probes(
 
     t0 = time.monotonic()
     last_probe = t0
-    while (time.monotonic() - t0) < timeout:
-        if abort_if is not None and abort_if():
-            return False
+
+    def _probe_and_check() -> bool:
+        nonlocal last_probe
         if predicate():
             return True
         now = time.monotonic()
@@ -52,10 +52,13 @@ def _wait_with_probes(
             last_probe = now
             for st in stems:
                 diag.probe_stem(watchdir, st, label=f"wait@{now - t0:.0f}s")
-        _process_events(app)
-        time.sleep(0.05)
-    for st in stems:
-        diag.probe_stem(watchdir, st, label=f"wait_timeout@{timeout:.0f}s")
+        return False
+
+    if _wait_until(app, _probe_and_check, timeout, abort_if=abort_if):
+        return True
+    if abort_if is None or not abort_if():
+        for st in stems:
+            diag.probe_stem(watchdir, st, label=f"wait_timeout@{timeout:.0f}s")
     return False
 
 
@@ -78,6 +81,7 @@ def test_session_churn_mid_queue_scenario():
     win.raise_()
     win.activateWindow()
     _process_events(app)
+    _set_ihs_buffer_rules(win, shared_buffer="ihs27_buffer")
 
     diag = PipelineDiag(win, interest=_DIAG_INTEREST, tick_every=40)
     diag.install()
@@ -120,6 +124,8 @@ def test_session_churn_mid_queue_scenario():
 
         seed = ["ihs27_95.9_sample", "ihs28_95.2_sample"]
         _phase("0b seed short queue")
+        for stem in seed:
+            _assert_sample_paired(win, _tree_sample_dir(watchdir, stem) / f"{stem}.tif", int_buf)
         _burst_copy_samples_into_tree(watchdir, seed)
         # Do not wait for Idle — churn while busy when possible
         _settle_after_idle(1.0)
@@ -254,6 +260,7 @@ def test_session_churn_mid_queue_scenario():
         _set_buffer_and_subtract_options(
             app, win, left, int_buf=int_buf28, q_min=q_min, q_max=q_max, timeout=timeout
         )
+        _set_ihs_buffer_rules(win, shared_buffer=int_buf28.stem.removeprefix("int_"))
         _arm_monodisperse(right)
         late = "ihs31_93.1_sample"
         _atomic_copy_into_tree(

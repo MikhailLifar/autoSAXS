@@ -28,6 +28,9 @@ Soft-wait: rematch all waiters after each job finish and on `configuration_chang
 - Overlay wins over rules for that sample (escape hatch for CONFLICT / UNMATCHED / soft-wait).
 - Soft-wait is executor runtime only (not session / Sample / history).
 - Configuration does not drive analysis/arming.
+- `buffer_ready()` (subtract options + root rules) gates the buffer stage. `project_config_rules` defaults subtract options to `{}`, so the stage is on in a fresh session; Buffer Reset turns it off until Set buffer or a config reload.
+- Buffer candidates are the watchdir root, its `averaged/`, the sample's own output root, and the last-picked / overlay buffers. A buffer in another TREE subfolder is found only through the last-picked or overlay path.
+- GUI scenarios set IHS rules with `_set_ihs_buffer_rules`, and `_wait_until` fails fast on parked samples (`tests/must-run/guisaxs_liveview/_lib.py`).
 - **Effective buffer / match for current sample** is owned by `pipeline/buffer_match.py`
   (`resolve_liveview_match`, `effective_buffer_path_for_sample`):
   same curve-identity probe as `plan_for` (planned `int_<stem>.dat`, then source).
